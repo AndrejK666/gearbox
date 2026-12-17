@@ -1,0 +1,162 @@
+name: Release (release-plz)
+
+# Publishes the gearbox-* crates to crates.io. Modelled on cargo-gears'
+# release-plz.yml: crates.io Trusted Publishing, no stored token, no environment.
+# release-plz.toml says what a release contains.
+#
+# OFF until the repository variable CRATES_IO_RELEASE is `true`. Trusted
+# Publishing only works once each crate exists on crates.io and has a Trusted
+# Publisher entry for this repository and workflow; until then a run could only
+# fail. The variable is the switch for that moment, not a long-term gate.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Which release-plz command to run"
+        required: true
+        default: "release"
+        type: choice
+        options:
+          - release
+          - release-pr
+
+# Restrict default permissions to read-only
+permissions:
+  contents: read
+
+jobs:
+  # `release-plz release` publishes only versions present in the manifests and absent
+  # from crates.io, so running it on every push is safe and makes an interrupted release
+  # self-healing: the next push to main finishes it. That is why this needs no
+  # pull_request trigger and no label matching to decide whether a release is happening.
+  release:
+    name: Publish crates
+    runs-on: ubuntu-latest
+    if: >-
+      ${{
+        github.repository == 'constructorfabric/gearbox'
+        && vars.CRATES_IO_RELEASE == 'true'
+        && (
+          github.event_name == 'push'
+          || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'release')
+        )
+      }}
+    # No concurrency group, deliberately. Any group can cancel a *pending* run when a
+    # newer one joins it, and a skipped publish is silent - no crates, no tags, no
+    # failure. release-plz's docs mandate this: "the concurrency block cancels the
+    # pending job if a new commit is pushed - we can't risk to skip a release." Two
+    # concurrent publishes are harmless, since each publishes only what crates.io lacks.
+    permissions:
+      contents: write
+      # release-plz resolves PR numbers and contributors for changelogs and releases.
+      pull-requests: read
+      # Required to request the OIDC token that crates-io-auth-action exchanges for a
+      # short-lived crates.io publish token (Trusted Publishing - no stored secret).
+      id-token: write
+      # Starts release.yml on the new `v<version>` tag (the last step).
+      actions: write
+    steps:
+      # No `ref:` needed. On push, checkout defaults to github.sha, which is exactly the
+      # commit that was pushed - for a release PR merge, its merge commit.
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup show
+
+      # No test run here. ci.yml tests every push to main, and merging a release PR is
+      # the maintainer's release decision - re-testing could only override it, never
+      # inform it. `cargo publish` still compiles every crate, so a crate that does not
+      # build cannot be published.
+
+      # Exchanges this job's GitHub OIDC token for a short-lived crates.io token, per
+      # the Trusted Publisher entry registered on crates.io for this repo+workflow
+      # (constructorfabric/gearbox, release-plz.yml, no environment) on each of the
+      # seven published crates: gearbox-ir, gearbox-lock, gearbox-gdl, gearbox-project,
+      # gearbox-engine, gearbox-rpc, gearbox-cli.
+      - name: Authenticate with crates.io
+        id: crates-io-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: release-plz release
+        id: release-plz
+        uses: release-plz/action@2eb1d8bcb770b4c48ccfaad919734b38b51958c9 # v0.5.131
+        with:
+          command: release
+          token: ${{ steps.crates-io-auth.outputs.token }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+
+      # The binary archives. release-plz tags gearbox-cli's release `v<version>`, the
+      # form release.yml builds from, but a tag pushed with GITHUB_TOKEN starts no
+      # workflow, so release.yml's `push: tags` trigger does not fire. A
+      # workflow_dispatch does, and on a tag ref release.yml publishes release
+      # `v<version>` exactly as it does for a tag pushed by hand.
+      - name: Build the release binaries
+        if: steps.release-plz.outputs.releases_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASES: ${{ steps.release-plz.outputs.releases }}
+        run: |
+          set -euo pipefail
+          tag=$(jq -r '.[] | select(.package_name == "gearbox-cli") | .tag' <<< "$RELEASES")
+          if [ -z "$tag" ]; then
+            echo "::notice::no gearbox-cli release in this run; no binaries to build"
+            exit 0
+          fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
+          echo "::notice::started release.yml on $tag"
+
+  release-pr:
+    name: Create release PR
+    runs-on: ubuntu-latest
+    # Ordered after `release` so release-plz never derives the next versions from
+    # crates.io while a publish is mid-flight. `!cancelled()` keeps this running when
+    # `release` was skipped (manual release-pr dispatch) or failed.
+    needs: release
+    if: >-
+      ${{
+        !cancelled()
+        && github.repository == 'constructorfabric/gearbox'
+        && vars.CRATES_IO_RELEASE == 'true'
+        && (
+          github.event_name == 'push'
+          || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'release-pr')
+        )
+      }}
+    # Let a running instance finish - it is part-way through committing and force-pushing
+    # the release branch - and keep only the newest waiting one.
+    concurrency:
+      group: release-plz-pr-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup show
+
+      - name: release-plz release-pr
+        uses: release-plz/action@2eb1d8bcb770b4c48ccfaad919734b38b51958c9 # v0.5.131
+        with:
+          command: release-pr
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
