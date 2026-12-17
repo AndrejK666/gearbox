@@ -1,7 +1,8 @@
 name: CI
 
 # `make check` on every pull request and every push to main: fmt, clippy,
-# lint, deny, the whole test suite, and the three anti-drift guards.
+# lint, deny, the whole test suite, and the three anti-drift guards. Beside it,
+# the `package` job packages every crate as crates.io would receive it.
 #
 # The suite reads a real gears-rust checkout -- the golden outputs of
 # products/ (crates/gearbox-engine/tests/golden_products.rs), the GDL examples,
@@ -77,10 +78,32 @@ jobs:
           restore-keys: check-
       - name: make check
         run: make check
-      # Each crate packaged and built on its own, as crates.io would receive it:
-      # catches a file a crate compiles in but does not ship, or a dependency
-      # without a version. Internal dependencies resolve against the packages
-      # made in this same run, not crates.io, so this works before anything is
-      # published. Nothing is uploaded.
-      - name: Package (cargo publish --dry-run)
+
+  # Each crate packaged and built on its own, as crates.io would receive it:
+  # catches a file a crate compiles in but does not ship, or a dependency
+  # without a version. Internal dependencies resolve against the packages made
+  # in this same run, not crates.io, so this works before anything is
+  # published. Nothing is uploaded.
+  #
+  # Its own job, so it reports as its own check whatever the test suite says:
+  # packaging needs no gears-rust checkout.
+  package:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      # rust-toolchain.toml names the toolchain.
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: package-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: package-
+      - name: cargo publish --dry-run
         run: cargo publish --workspace --dry-run --locked
