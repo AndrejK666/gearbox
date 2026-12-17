@@ -891,7 +891,6 @@ dependencies = [
  "gearbox-gdl",
  "gearbox-ir",
  "gearbox-lock",
- "gearbox-rpc",
  "lsp-server",
  "minijinja",
  "serde",
