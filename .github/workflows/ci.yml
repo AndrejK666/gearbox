@@ -77,3 +77,10 @@ jobs:
           restore-keys: check-
       - name: make check
         run: make check
+      # Each crate packaged and built on its own, as crates.io would receive it:
+      # catches a file a crate compiles in but does not ship, or a dependency
+      # without a version. Internal dependencies resolve against the packages
+      # made in this same run, not crates.io, so this works before anything is
+      # published. Nothing is uploaded.
+      - name: Package (cargo publish --dry-run)
+        run: cargo publish --workspace --dry-run --locked
