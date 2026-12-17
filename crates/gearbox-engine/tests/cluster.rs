@@ -171,19 +171,22 @@ fn deployment_semantics_are_declared_because_rust_does_not_state_them() {
 #[test]
 fn the_slice_projects_cleanly() {
     let catalogue = require_tree!();
-    // gears-rust's main: fifty-five gears with code, plugins included, and nine
-    // descriptions without code, which are designs and kept apart.
+    // gears-rust at the pinned commit (ci.yml's GEARS_RUST_REF): fifty-six
+    // gears with code, plugins included, and nine descriptions without code,
+    // which are designs and kept apart.
     //
     // The count is pinned on purpose. It is not what this test is about -- the
     // error list below is -- but a corpus that grows or shrinks under the suite
     // changes what every other corpus test means, and finding that out here is
     // cheaper than reading it as a failure somewhere else.
-    assert_eq!(catalogue.gears.len(), 55);
+    assert_eq!(catalogue.gears.len(), 56);
     assert_eq!(catalogue.designs.len(), 9);
     let errors: Vec<String> = catalogue
         .diagnostics
         .iter()
         .filter(|d| d.severity == gearbox_ir::Severity::Error)
+        // Known in gears-rust at the pinned commit, and for it to fix.
+        .filter(|d| !corpus_support::known_in_corpus(d))
         .map(|d| format!("{} {}", d.code.as_str(), d.message))
         .collect();
     assert!(

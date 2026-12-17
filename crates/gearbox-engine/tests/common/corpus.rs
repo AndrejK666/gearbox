@@ -29,3 +29,31 @@ pub fn root() -> Option<PathBuf> {
     );
     found
 }
+
+/// Whether a diagnostic is one gears-rust itself reports at the pinned commit
+/// (`GEARS_RUST_REF` in `.github/workflows/ci.yml`), and is for it to fix.
+///
+/// Each is a description that drifted from its code, which is exactly what
+/// these checks exist to say; the tests that assert the whole tree is clean
+/// ignore these and nothing else. Drop a line once gears-rust no longer
+/// reports it -- bumping the pin is when to look.
+#[allow(
+    dead_code,
+    reason = "only the tests that read the whole tree's diagnostics use it"
+)]
+#[must_use]
+pub fn known_in_corpus(diagnostic: &gearbox_ir::Diagnostic) -> bool {
+    use gearbox_ir::DiagnosticCode as Code;
+
+    let message = diagnostic.message.as_str();
+    match diagnostic.code {
+        // cluster names a unit chart it does not ship.
+        Code::GdlUnitChartMissing => message.starts_with("`cluster`"),
+        // construct's `deps` mirror lacks the graph-storage its code links.
+        Code::ValidateDependencyMismatch => message.starts_with("gear `construct` "),
+        // event-broker consumes the types registry's contract in code, and its
+        // description does not say so.
+        Code::ValidateConsumerWiringMismatch => message.starts_with("gear `event-broker` "),
+        _ => false,
+    }
+}

@@ -187,7 +187,6 @@ id = "authn-resolver"
 source = "gears-rust"
 gdl_path = "gears/system/authn-resolver/authn-resolver/gear.gdl"
 crate_dir = "gears/system/authn-resolver/authn-resolver"
-runtime_caps = ["system"]
 colocated_deps = ["types-registry"]
 
 [gears.authn-resolver.package]
@@ -206,10 +205,7 @@ id = "authz-resolver"
 source = "gears-rust"
 gdl_path = "gears/system/authz-resolver/authz-resolver/gear.gdl"
 crate_dir = "gears/system/authz-resolver/authz-resolver"
-runtime_caps = [
-    "rest",
-    "system",
-]
+runtime_caps = ["rest"]
 colocated_deps = ["types-registry"]
 
 [gears.authz-resolver.package]
@@ -341,7 +337,6 @@ id = "tenant-resolver"
 source = "gears-rust"
 gdl_path = "gears/system/tenant-resolver/tenant-resolver/gear.gdl"
 crate_dir = "gears/system/tenant-resolver/tenant-resolver"
-runtime_caps = ["system"]
 colocated_deps = ["types-registry"]
 
 [gears.tenant-resolver.package]
@@ -710,25 +705,6 @@ because = "`tenant-resolver` names `types-registry` in its `deps`, so the two ar
 "events.publish" = ["*"]
 "events.topics.read" = ["*"]
 "events.types.read" = ["*"]
-
-[[diagnostics]]
-code = "GBX0120"
-severity = "warning"
-message = "`event-broker` requires `default_storage_backend` and `EventBrokerConfig` declares no default for it, and this description sets no value"
-subject = "gear:event-broker"
-config_key = "default_storage_backend"
-help = "set `default_storage_backend` in this gear's `config = {...}`, or the generated file will be missing a field the gear's loader refuses at startup"
-
-[diagnostics.location]
-uri = "file://<repo>/products/configurable-gears/product.gdl"
-
-[diagnostics.location.range.start]
-line = 64
-character = 8
-
-[diagnostics.location.range.end]
-line = 64
-character = 55
 
 [[diagnostics]]
 code = "GBX0120"
