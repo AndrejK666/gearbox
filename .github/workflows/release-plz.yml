@@ -57,7 +57,7 @@ jobs:
       # Required to request the OIDC token that crates-io-auth-action exchanges for a
       # short-lived crates.io publish token (Trusted Publishing - no stored secret).
       id-token: write
-      # Starts release.yml on the new `v<version>` tag (the last step).
+      # The last step pushes a missing `v<version>` tag and starts release.yml on it.
       actions: write
     steps:
       # No `ref:` needed. On push, checkout defaults to github.sha, which is exactly the
@@ -88,7 +88,6 @@ jobs:
         uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
 
       - name: release-plz release
-        id: release-plz
         uses: release-plz/action@2eb1d8bcb770b4c48ccfaad919734b38b51958c9 # v0.5.131
         with:
           command: release
@@ -97,23 +96,73 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
 
-      # The binary archives. release-plz tags gearbox-cli's release `v<version>`, the
-      # form release.yml builds from, but a tag pushed with GITHUB_TOKEN starts no
-      # workflow, so release.yml's `push: tags` trigger does not fire. A
-      # workflow_dispatch does, and on a tag ref release.yml publishes release
-      # `v<version>` exactly as it does for a tag pushed by hand.
-      - name: Build the release binaries
-        if: steps.release-plz.outputs.releases_created == 'true'
+      # The binary archives, built by release.yml on the tag `v<version>`.
+      #
+      # Decided from state, not from this run's `releases_created`: that output only
+      # says what *this* run published. If gearbox-cli was published but the tag or
+      # the dispatch below failed, the rerun publishes nothing (the version is already
+      # on crates.io), `releases_created` is false, and the binaries would never be
+      # built. So on every run: if crates.io has the manifest's gearbox-cli version but
+      # GitHub has no complete release `v<version>`, make sure the tag exists and start
+      # release.yml on it. The same check covers a version published by hand (the
+      # first publish of a new crate cannot use Trusted Publishing).
+      #
+      # A workflow_dispatch, because a tag pushed with GITHUB_TOKEN starts no workflow,
+      # so release.yml's `push: tags` trigger does not fire. On a tag ref release.yml
+      # publishes release `v<version>` exactly as it does for a tag pushed by hand.
+      - name: Build the release binaries if they are missing
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASES: ${{ steps.release-plz.outputs.releases }}
+          UA: gearbox-release-workflow (https://github.com/constructorfabric/gearbox)
         run: |
           set -euo pipefail
-          tag=$(jq -r '.[] | select(.package_name == "gearbox-cli") | .tag' <<< "$RELEASES")
-          if [ -z "$tag" ]; then
-            echo "::notice::no gearbox-cli release in this run; no binaries to build"
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "gearbox-cli") | .version')
+          tag="v$version"
+
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -A "$UA" \
+            "https://crates.io/api/v1/crates/gearbox-cli/$version")
+          if [ "$status" = 404 ]; then
+            echo "::notice::gearbox-cli $version is not on crates.io; no binaries to build"
+            exit 0
+          elif [ "$status" != 200 ]; then
+            echo "::error::crates.io answered $status for gearbox-cli $version"
+            exit 1
+          fi
+
+          # Complete means SHA256SUMS is there: release.yml creates a release with all
+          # archives and SHA256SUMS in one step, after every target has built.
+          assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name' 2>/dev/null || true)
+          if grep -qx SHA256SUMS <<< "$assets"; then
+            echo "release $tag is complete; nothing to do"
             exit 0
           fi
+
+          pending=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml \
+            --branch "$tag" --json status --jq '[.[] | select(.status != "completed")] | length')
+          if [ "$pending" != 0 ]; then
+            echo "::notice::release.yml is already running for $tag"
+            exit 0
+          fi
+
+          # release-plz pushes the tag after publishing; it is missing if that step
+          # failed, or if the version was published by hand. Tag the commit the crate
+          # was published from, which cargo records in the package itself, never
+          # whatever main happens to be now.
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            sha=$(curl -sSfL -A "$UA" \
+              "https://static.crates.io/crates/gearbox-cli/gearbox-cli-$version.crate" \
+              | tar -xzO "gearbox-cli-$version/.cargo_vcs_info.json" | jq -r '.git.sha1 // empty') || sha=
+            if [ -z "$sha" ]; then
+              echo "::error::gearbox-cli $version records no commit; push the tag $tag by hand"
+              exit 1
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$sha" >/dev/null
+            echo "::notice::tagged $tag at $sha"
+          fi
+
           gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
           echo "::notice::started release.yml on $tag"
 
