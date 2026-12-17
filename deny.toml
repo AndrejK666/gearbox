@@ -87,11 +87,9 @@ exceptions = []
 [licenses.private]
 # If true, ignore unpublished/private workspace crates for license checks.
 #
-# DEVIATION from gears-rust, which sets false: its crates are published under
-# Apache-2.0, so the allow-list applies to them. Every crate here is
-# `publish = false`, and this policy is about what third-party code we are
-# willing to depend on -- not about how we license ourselves.
-ignore = true
+# false, as in gears-rust: the crates are published under Apache-2.0, so the
+# allow-list applies to them too.
+ignore = false
 # Private registries considered "published" for the rule above
 registries = [
   # "https://example.com/registry",

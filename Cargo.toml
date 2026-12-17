@@ -6,8 +6,11 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.97.0"
-publish = false
 license = "Apache-2.0"
+authors = ["Constructor Fabric"]
+repository = "https://github.com/constructorfabric/gearbox"
+homepage = "https://github.com/constructorfabric/gearbox"
+readme = "README.md"
 
 # Build profiles, ported verbatim from gears-rust so a backtrace or a build
 # time here means the same thing it does there.
@@ -52,14 +55,15 @@ debug = true
 debug = true
 
 [workspace.dependencies]
-# Internal
-gearbox-ir = { path = "crates/gearbox-ir" }
-gearbox-lock = { path = "crates/gearbox-lock" }
-gearbox-gdl = { path = "crates/gearbox-gdl" }
-gearbox-engine = { path = "crates/gearbox-engine" }
-gearbox-project = { path = "crates/gearbox-project" }
-gearbox-cli = { path = "crates/gearbox-cli" }
-gearbox-rpc = { path = "crates/gearbox-rpc" }
+# Internal. `version` is what a published dependent resolves against; `path`
+# is what the workspace builds. Kept equal to [workspace.package] version, which
+# release-plz bumps together with these.
+gearbox-ir = { path = "crates/gearbox-ir", version = "0.1.0" }
+gearbox-lock = { path = "crates/gearbox-lock", version = "0.1.0" }
+gearbox-gdl = { path = "crates/gearbox-gdl", version = "0.1.0" }
+gearbox-engine = { path = "crates/gearbox-engine", version = "0.1.0" }
+gearbox-project = { path = "crates/gearbox-project", version = "0.1.0" }
+gearbox-rpc = { path = "crates/gearbox-rpc", version = "0.1.0" }
 
 # GDL host. Exact pins: starlark is pre-1.0 and 0.14 broke hard from 0.13.
 starlark = "=0.14.2"
