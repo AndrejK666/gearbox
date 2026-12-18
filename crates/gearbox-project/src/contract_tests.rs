@@ -119,6 +119,23 @@ fn versioned_projections_attach_to_their_own_major() {
     );
 }
 
+/// `types-registry-sdk` names the macro by its own crate, which `toolkit`
+/// re-exports. Read as somebody else's attribute, its two contracts were
+/// absent, and every description consuming one failed.
+#[test]
+fn a_contract_spelled_through_its_own_crate_is_a_contract() {
+    let src = r#"
+        #[toolkit_contract::contract(gear = "types-registry", version = "v1")]
+        pub trait PlatformTypesRegistryApi: Send + Sync {}
+
+        #[other_crate::contract(gear = "g", version = "v1")]
+        pub trait NotOurs: Send + Sync {}
+    "#;
+    let contracts = project_contracts(&[file(src)]).expect("parse");
+    let idents: Vec<&str> = contracts.iter().map(|c| c.trait_ident.as_str()).collect();
+    assert_eq!(idents, ["PlatformTypesRegistryApi"]);
+}
+
 /// The `# Errors` clause nothing reached: every other test calls
 /// `.expect("parse")`. Skipping the attribute would drop a contract the SDK
 /// really declares, and every `provide` and `consume` naming that trait would

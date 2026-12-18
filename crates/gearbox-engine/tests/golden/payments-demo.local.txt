@@ -326,7 +326,6 @@ id = "authn-resolver"
 source = "gears-rust"
 gdl_path = "gears/system/authn-resolver/authn-resolver/gear.gdl"
 crate_dir = "gears/system/authn-resolver/authn-resolver"
-runtime_caps = ["system"]
 colocated_deps = ["types-registry"]
 
 [gears.authn-resolver.package]

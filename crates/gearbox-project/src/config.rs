@@ -145,6 +145,14 @@ const CONFIG_METHODS: &[&str] = &[
 /// configured gears. Looking for `src/config.rs` instead would miss `grpc-hub`,
 /// whose struct lives in `src/gear.rs`.
 ///
+/// **The same method names on a `GtsPublicationInputs` are not the gear's
+/// read.** A gear with `gts_publication(entities = ...)` builds its documents
+/// from `inputs.config_or_default()`, and a plugin reads only a probe there --
+/// `FirebaseAuthnPluginInstanceProbe`, vendor and priority -- so that a process
+/// without the plugin's environment can still publish. Counted, the probe made
+/// the crate read two configuration types (GBX0112). A call whose receiver is a
+/// parameter of that type is skipped; `init`'s `ctx` read is the gear's.
+///
 /// # Errors
 /// Returns [`ConfigRootError::Ambiguous`] when the crate deserializes more than
 /// one distinct type as its config.
@@ -154,6 +162,7 @@ pub fn project_config_root(files: &[RustFile]) -> Result<Option<String>, ConfigR
         let mut visitor = RootVisitor {
             files,
             found: &mut found,
+            publication_inputs: Vec::new(),
         };
         syn::visit::visit_file(&mut visitor, &file.ast);
     }
@@ -170,6 +179,41 @@ pub fn project_config_root(files: &[RustFile]) -> Result<Option<String>, ConfigR
 struct RootVisitor<'a> {
     files: &'a [RustFile],
     found: &'a mut Vec<String>,
+    /// The enclosing function's parameters typed `GtsPublicationInputs`, whose
+    /// `config*()` calls are the publication's view rather than the gear's read.
+    publication_inputs: Vec<String>,
+}
+
+/// The type a `gts_publication(entities = ...)` function receives its inputs as.
+const PUBLICATION_INPUTS: &str = "GtsPublicationInputs";
+
+/// The names of a signature's parameters typed `GtsPublicationInputs`.
+fn publication_inputs(sig: &syn::Signature) -> Vec<String> {
+    sig.inputs
+        .iter()
+        .filter_map(|input| match input {
+            syn::FnArg::Typed(arg) => Some(arg),
+            syn::FnArg::Receiver(_) => None,
+        })
+        .filter(|arg| type_ident(&arg.ty).as_deref() == Some(PUBLICATION_INPUTS))
+        .filter_map(|arg| match arg.pat.as_ref() {
+            syn::Pat::Ident(ident) => Some(ident.ident.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `call` is a configuration read on the gear's context: one of
+/// [`CONFIG_METHODS`], on a receiver that is not a `GtsPublicationInputs`.
+fn is_config_read(call: &syn::ExprMethodCall, publication_inputs: &[String]) -> bool {
+    let on_publication_inputs = match call.receiver.as_ref() {
+        syn::Expr::Path(path) => path
+            .path
+            .get_ident()
+            .is_some_and(|ident| publication_inputs.iter().any(|name| ident == name)),
+        _ => false,
+    };
+    CONFIG_METHODS.iter().any(|m| call.method == *m) && !on_publication_inputs
 }
 
 /// Whether a `ctx.config*()` call appears anywhere inside an expression.
@@ -177,24 +221,48 @@ struct RootVisitor<'a> {
 /// A search rather than a match on one shape: `?`, `.await`, `.unwrap()` and
 /// `.expect(..)` all sit between the binding and the call in the tree, and
 /// enumerating the wrappers would leave the next one unread.
-fn calls_config(expr: &syn::Expr) -> bool {
-    struct Search(bool);
-    impl<'ast> syn::visit::Visit<'ast> for Search {
+fn calls_config(expr: &syn::Expr, publication_inputs: &[String]) -> bool {
+    struct Search<'a> {
+        found: bool,
+        publication_inputs: &'a [String],
+    }
+    impl<'ast> syn::visit::Visit<'ast> for Search<'_> {
         fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
-            if CONFIG_METHODS.iter().any(|m| call.method == *m) {
-                self.0 = true;
+            if is_config_read(call, self.publication_inputs) {
+                self.found = true;
             }
             syn::visit::visit_expr_method_call(self, call);
         }
     }
-    let mut search = Search(false);
+    let mut search = Search {
+        found: false,
+        publication_inputs,
+    };
     syn::visit::visit_expr(&mut search, expr);
-    search.0
+    search.found
+}
+
+impl RootVisitor<'_> {
+    /// Visit a function body with its `GtsPublicationInputs` parameters known.
+    fn in_fn(&mut self, sig: &syn::Signature, visit: impl FnOnce(&mut Self)) {
+        let outer = self.publication_inputs.len();
+        self.publication_inputs.extend(publication_inputs(sig));
+        visit(self);
+        self.publication_inputs.truncate(outer);
+    }
 }
 
 impl<'ast> syn::visit::Visit<'ast> for RootVisitor<'_> {
+    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+        self.in_fn(&item.sig, |v| syn::visit::visit_item_fn(v, item));
+    }
+
+    fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
+        self.in_fn(&item.sig, |v| syn::visit::visit_impl_item_fn(v, item));
+    }
+
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
-        if CONFIG_METHODS.iter().any(|m| call.method == *m)
+        if is_config_read(call, &self.publication_inputs)
             && let Some(turbofish) = call.turbofish.as_ref()
             && let Some(syn::GenericArgument::Type(ty)) = turbofish.args.first()
             && let Some(ident) = type_ident(ty)
@@ -211,7 +279,7 @@ impl<'ast> syn::visit::Visit<'ast> for RootVisitor<'_> {
         // binding's `usize`; a config type is a struct, and `usize` is not one.
         if let syn::Pat::Type(pat) = &local.pat
             && let Some(init) = local.init.as_ref()
-            && calls_config(&init.expr)
+            && calls_config(&init.expr, &self.publication_inputs)
             && let Some(ident) = type_ident(&pat.ty)
             && find_struct(self.files, &ident).is_some()
         {
