@@ -7,21 +7,25 @@ import type { SourceId } from "./SourceId";
  * A product's `FrontX` frontend, as the description chose it. The lock carries
  * the same record once resolution has checked the backends it requires.
  */
-export type ProductFrontx = { 
+export type ProductFrontx = {
 /**
  * The shell's directory (a `FrontX` template such as `template-shell`, or a
  * product's own fork of it), relative to `source`'s root or the product.
  */
-shell: string, source?: SourceId | null, 
+shell: string, source?: SourceId | null,
 /**
- * In the order the product lists them.
+ * The micro-frontends mounted in the shell.
  */
-mfes: Array<FrontxMfe>, 
+mfes: Array<FrontxMfe>,
 /**
  * Packages the micro-frontends share, mounted beside them. One the shell
  * already has under the same directory is replaced.
  */
-libraries?: Array<FrontxLibrary>, 
+libraries?: Array<FrontxLibrary>,
+/**
+ * Lock for the assembled npm workspace, relative to the product description.
+ */
+npm_lock?: string | null,
 /**
  * Named same-origin paths published by deployment adapters.
  */

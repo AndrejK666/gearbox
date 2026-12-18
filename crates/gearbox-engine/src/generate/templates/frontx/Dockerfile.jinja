@@ -1,11 +1,12 @@
 FROM node:24.21.0-alpine AS build
 WORKDIR /app
 COPY . .
-# `npm install`, not `npm ci`: it starts from the shell's lock and resolves
-# only what the product changed. A FrontX shell builds its own packages, each
-# micro-frontend, the manifests it mounts them from, then the site: `npm run
-# build` does all four.
-RUN npm install --no-audit --no-fund && npm run build
+# Use the lock of the assembled workspace, including its mounted packages.
+RUN test -f package-lock.json || { \
+    echo "FrontX needs the assembled workspace's package-lock.json. Set npm_lock in frontx_product." >&2; \
+    exit 1; \
+}
+RUN npm ci --no-audit --no-fund && npm run build
 FROM nginxinc/nginx-unprivileged:1.28-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/nginx.conf

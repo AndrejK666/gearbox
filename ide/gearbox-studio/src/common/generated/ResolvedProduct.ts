@@ -23,45 +23,45 @@ import type { SqliteDatabase } from "./SqliteDatabase";
  * Every collection is in canonical order, fixed by the resolver's final pass, so
  * two runs over the same inputs serialize identically.
  */
-export type ResolvedProduct = { 
+export type ResolvedProduct = {
 /**
  * Explicit per-gear SQLite choices; these gears are excluded from Postgres.
  */
-sqlite_databases?: { [key in GearId]: SqliteDatabase }, 
+sqlite_databases?: { [key in GearId]: SqliteDatabase },
 /**
  * Complete external database configuration, including resolved per-gear names.
  */
-database?: PostgresDatabase | null, schema_version: number, product: ResolvedProductHeader, kubernetes?: KubernetesSettings | null, 
+database?: PostgresDatabase | null, schema_version: number, product: ResolvedProductHeader, kubernetes?: KubernetesSettings | null,
 /**
  * Present only for a `self_hosted` profile.
  */
-self_hosted?: SelfHostedSettings | null, sources: { [key in SourceId]: ResolvedSource }, gears: { [key in GearId]: ResolvedGear }, 
+self_hosted?: SelfHostedSettings | null, sources: { [key in SourceId]: ResolvedSource }, gears: { [key in GearId]: ResolvedGear },
 /**
  * Ordered by name.
  */
-applications: Array<ResolvedApplication>, 
+applications: Array<ResolvedApplication>,
 /**
  * Ordered by consumer, contract, then consumer application: a gear linked
  * into several processes has a binding in each.
  */
-bindings?: Array<ResolvedBinding>, 
+bindings?: Array<ResolvedBinding>,
 /**
  * Ordered by scope then primitive.
  */
-cluster?: Array<ResolvedClusterBinding>, 
+cluster?: Array<ResolvedClusterBinding>,
 /**
  * Ordered by consumer, provider, then contract.
  */
-cuttable_if_declared?: Array<CutCandidate>, 
+cuttable_if_declared?: Array<CutCandidate>,
 /**
  * Ordered by source, kind, then target.
  */
-provenance?: Array<ProvenanceEdge>, 
+provenance?: Array<ProvenanceEdge>,
 /**
  * The product's permission mapping, written into every process's
  * configuration (gears-rust `cpt-cf-adr-operation-permissions` section 2).
  */
-permissions?: { [key in string]: Array<string> }, diagnostics?: Diagnostics, ui?: ResolvedUi | null, 
+permissions?: { [key in string]: Array<string> }, diagnostics?: Diagnostics, ui?: ResolvedUi | null,
 /**
  * The `FrontX` frontend, its required backends checked against the gears.
  */

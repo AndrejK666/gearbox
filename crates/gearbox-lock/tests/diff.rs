@@ -21,6 +21,30 @@ fn identical_products_diff_to_nothing() {
 }
 
 #[test]
+fn detects_a_changed_frontx_npm_lock() {
+    let mut before = support::fixture();
+    before.frontend = Some(gearbox_ir::frontx::ProductFrontx {
+        shell: "template-shell".to_owned(),
+        source: None,
+        mfes: Vec::new(),
+        libraries: Vec::new(),
+        entry_points: std::collections::BTreeMap::new(),
+        npm_lock: Some("frontend.package-lock.json".to_owned()),
+    });
+    let mut after = before.clone();
+    after.frontend.as_mut().unwrap().npm_lock = Some("next.package-lock.json".to_owned());
+
+    let diff = gearbox_lock::diff(&before, &after);
+    let changed = diff
+        .fields_changed
+        .iter()
+        .find(|change| change.field == "frontend")
+        .expect("the FrontX configuration must appear in the lock diff");
+    assert!(changed.before.contains("frontend.package-lock.json"));
+    assert!(changed.after.contains("next.package-lock.json"));
+}
+
+#[test]
 fn diff_is_order_independent() {
     // The whole reason to diff structures instead of text: shuffling one
     // side must not manufacture spurious changes.

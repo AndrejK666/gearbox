@@ -12,9 +12,10 @@ http {
   server {
     listen 8080;
     root /usr/share/nginx/html;
-    # Where the product is, written at start: read fresh on every load.
-    location = /env.js { add_header Cache-Control no-store; }
-    location = /runtime-config.json { add_header Cache-Control no-store; }
+    # The shell or deployment supplies runtime values. Read them fresh each time.
+    location = /env.js { add_header Cache-Control no-store always; }
+    location = /runtime-config.json { add_header Cache-Control no-store always; }
+    {% if gateway is defined -%}
     # FrontX micro-frontends call the gateway's own paths (`/cf/<gear>/v1`).
     location /cf/ {
       proxy_pass http://{{ gateway }}:{{ gateway_port }};
@@ -25,6 +26,7 @@ http {
       proxy_set_header Connection '';
       add_header X-Accel-Buffering no always;
     }
+    {% endif -%}
     location / { try_files $uri /index.html; }
   }
 }

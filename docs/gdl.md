@@ -118,65 +118,58 @@ Firebase Web SDK configuration belongs in the prepared product's public runtime
 configuration. User mappings, bearer tokens and private assets do not belong in
 GDL or UI source packages.
 
-## FrontX frontend (GDL 1.5)
+## FrontX frontend
 
-A product whose screens are FrontX micro-frontends describes them with
-`frontx_product(...)` instead of `ui_product(...)`. A product has one or the
-other: they ship the same UI image.
+Use `frontend = frontx_product(...)` to assemble an npm workspace with a FrontX shell,
+micro-frontends and their shared libraries. Package names, versions and dependencies
+come from `package.json`. Each micro-frontend declares its extensions in `mfe.json`.
 
 ```python
 frontend = frontx_product(
-    source = "frontx-templates",          # optional: `shell` is under this source's root
-    shell = path("template-shell"),       # a FrontX template, or a product's own fork of one
+    source = "frontx-templates",
+    shell = path("template-shell"),
     mfes = [
         frontx_mfe(
+            source = "studio",
             package = path("studio-frontend/src-app/mfe_packages/people-mfe"),
             requires = ["studio-user", "account-management"],
         ),
     ],
-    # optional: packages the micro-frontends share that are not ones themselves
-    libraries = [frontx_library(package = path("studio-frontend/src-app/mfe_packages/shared"))],
+    libraries = [
+        frontx_library(
+            source = "studio",
+            package = path("studio-frontend/src-app/mfe_packages/shared"),
+        ),
+    ],
+    npm_lock = path("frontend.package-lock.json"),
     entry_points = {"Portal": "/"},
 ),
 ```
 
-FrontX packages keep FrontX's own contract, so none of `ui_product`'s package
-rules apply: versions may be prereleases, there is no `gearsUi` metadata, and
-micro-frontends are module-federation remotes the shell mounts from `mfe.json`.
+- The shell lists `src-app/mfe_packages/*` in its npm workspaces and provides a `build` script.
+- Packages inherit `frontx_product.source` when they omit their own source. If neither specifies a
+  source, paths are relative to the product file. The example uses two named sources declared by
+  the product.
+- `requires` names the backend gears a micro-frontend calls. Resolution checks that the selected
+  profile contains them (GBX0720) and keeps the frontend declaration in `product.lock`.
+- The shell keeps its libraries. A mounted library or micro-frontend replaces the shell package
+  at the same workspace directory. Each mounted package uses an exact dependency version carried
+  by the shell when that package is pinned to an exact version. Version ranges, aliases and local
+  links retain their original specifications. `frontend/frontx.lock.json` records the alignment.
+- The generated workspace excludes dotfiles, installed dependencies and package-root build output.
 
-- **The shell** is an npm workspace that lists `src-app/mfe_packages/*` and
-  has a `build` script; a FrontX template's does (it builds the packages the
-  shell carries, each micro-frontend, the manifests it mounts them from, then
-  the site). The FrontX packages it **carries** are its own `packages/*`, the
-  `@gears-frontx/*` it depends on, and itself.
-- **A micro-frontend** has a `package.json` and an `mfe.json`. Without `source`
-  its path is relative to the product description. `requires` names the
-  backend gears its screens call; resolution reports one the profile does not
-  have (GBX0720). It neither adds the gear nor links anything.
-- **A library** is a package the micro-frontends depend on that is not one
-  itself: a `package.json` and no `mfe.json`. A shell keeps its own libraries;
-  `libraries` brings one the shell lacks (micro-frontends written for another
-  shell), and replaces one the shell has under the same directory. Its FrontX
-  pins are aligned like a micro-frontend's.
-- **Versions are aligned to the shell.** A micro-frontend gets the FrontX the
-  shell carries, whatever it pinned. Generation sets each exact pin of a
-  carried package to the shell's version (peer ranges are left alone) and
-  records every change in `frontend/frontx.lock.json`. A package that uses
-  something the shell's version lacks then fails to build, and the lock says
-  which pin moved.
+### Build and deploy
 
-Generation writes `frontend/`: the shell's files (without its own
-micro-frontends (a library beside them, with no `mfe.json`, stays), or
-install and build output; its `package-lock.json` is kept, and the image's
-`npm install` starts from it),
-each micro-frontend and library under `src-app/mfe_packages/<its directory
-name>`, `frontx.lock.json` (the shell's name, version and carried packages; each
-micro-frontend's name, version, extensions, required gears, aligned pins and
-content hash; each library's name, version, aligned pins and content hash), a `Dockerfile` and `.dockerignore`. A kubernetes profile adds
-`frontend/nginx.conf`, which proxies `/cf/` to the API Gateway application
-unchanged and serves `/env.js` uncached, and the deployment and service under
-the umbrella chart's `ui` values, image `gbx-<product>-frontend:<version>`.
-Templates: `frontx/Dockerfile`, `frontx/dockerignore`, `frontx/nginx.conf`.
+Prepare the npm lock for the assembled workspace. Generate `frontend/` with `npm_lock` unset
+and run `npm install --package-lock-only --ignore-scripts` there. Save the resulting
+`package-lock.json` beside the product file and set `npm_lock` to its path. Generate again to
+copy that lock into the workspace. The Dockerfile builds with `npm ci`. Refresh the tracked lock
+when a package or an aligned pin changes.
+
+Each profile emits an nginx configuration and a Dockerfile. Kubernetes profiles emit the
+frontend service and deployment in the umbrella chart and require an API gateway. nginx forwards
+`/cf/` to the gateway service. The shell can supply `public/env.js` at build time, and a
+deployment can supply it at runtime. nginx serves `/env.js` with `Cache-Control: no-store`.
 
 ## External database (GDL 1.1)
 
@@ -304,7 +297,7 @@ gdl_version = "1.2"
 gear(...)  # or product(...)
 ```
 
-The value is `"MAJOR.MINOR"`. If a file does not declare a version, the version is `1.0`. This Gearbox reads GDL 1.5. The legacy `gear(gdl_version=...)` and `product(gdl_version=...)` arguments remain accepted; conflicting declarations are rejected.
+The value is `"MAJOR.MINOR"`. If a file does not declare a version, the version is `1.0`. This Gearbox reads GDL 1.4. The legacy `gear(gdl_version=...)` and `product(gdl_version=...)` arguments remain accepted; conflicting declarations are rejected.
 
 - A minor version only adds: optional fields, constructors and values. A file for an older minor version reads with no change.
 - A major version can remove a field, rename a field or change what a field means.

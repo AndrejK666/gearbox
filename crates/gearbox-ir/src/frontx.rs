@@ -43,12 +43,15 @@ pub struct ProductFrontx {
     pub shell: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<SourceId>,
-    /// In the order the product lists them.
+    /// The micro-frontends mounted in the shell.
     pub mfes: Vec<FrontxMfe>,
     /// Packages the micro-frontends share, mounted beside them. One the shell
     /// already has under the same directory is replaced.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub libraries: Vec<FrontxLibrary>,
+    /// Lock for the assembled npm workspace, relative to the product description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npm_lock: Option<String>,
     /// Named same-origin paths published by deployment adapters.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub entry_points: BTreeMap<String, String>,

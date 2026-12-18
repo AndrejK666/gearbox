@@ -124,7 +124,15 @@ fn export_typescript_bindings() {
     for file in generated_files(&out).into_iter().filter(|file| {
         matches!(
             file.file_name().and_then(|name| name.to_str()),
-            Some("ProductUi.ts" | "ResolvedUi.ts")
+            Some(
+                "FrontxLibrary.ts"
+                    | "FrontxMfe.ts"
+                    | "ProductFrontx.ts"
+                    | "ProductIntent.ts"
+                    | "ProductUi.ts"
+                    | "ResolvedProduct.ts"
+                    | "ResolvedUi.ts"
+            )
         )
     }) {
         let text = std::fs::read_to_string(&file).expect("read binding");

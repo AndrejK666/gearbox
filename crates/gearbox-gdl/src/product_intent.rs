@@ -151,7 +151,7 @@ pub fn build(
             match requires {
                 Ok(requires) => mfes.push(gearbox_ir::frontx::FrontxMfe {
                     package: mfe.package.clone(),
-                    source: mfe.source.clone(),
+                    source: mfe.source.as_ref().or(frontend.source.as_ref()).cloned(),
                     requires,
                 }),
                 Err(error) => {
@@ -173,9 +173,14 @@ pub fn build(
                 .iter()
                 .map(|library| gearbox_ir::frontx::FrontxLibrary {
                     package: library.package.clone(),
-                    source: library.source.clone(),
+                    source: library
+                        .source
+                        .as_ref()
+                        .or(frontend.source.as_ref())
+                        .cloned(),
                 })
                 .collect(),
+            npm_lock: frontend.npm_lock.clone(),
             entry_points: frontend.entry_points.iter().cloned().collect(),
         })
     });

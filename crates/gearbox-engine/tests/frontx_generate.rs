@@ -102,8 +102,21 @@ fn library(dir: &Path) {
 }
 
 fn generated(tmp: &Tmp, requires: &[&str], libraries: &[FrontxLibrary]) -> Result<FileSet, String> {
+    generated_for(tmp, requires, libraries, "prod", None)
+}
+
+fn generated_for(
+    tmp: &Tmp,
+    requires: &[&str],
+    libraries: &[FrontxLibrary],
+    profile: &str,
+    npm_lock: Option<&str>,
+) -> Result<FileSet, String> {
     let product_dir = tmp.0.join("product");
-    shell(&product_dir.join("template-shell"));
+    let shell_dir = product_dir.join("template-shell");
+    if !shell_dir.join("package.json").is_file() {
+        shell(&shell_dir);
+    }
     mfe(&product_dir.join("screens/people-mfe"));
     library(&product_dir.join("screens/shared"));
 
@@ -140,9 +153,11 @@ fn generated(tmp: &Tmp, requires: &[&str], libraries: &[FrontxLibrary]) -> Resul
                 .collect::<BTreeSet<_>>(),
         }],
         libraries: libraries.to_vec(),
+        npm_lock: npm_lock.map(str::to_owned),
         entry_points: BTreeMap::from([("Portal".to_owned(), "/".to_owned())]),
     });
-    let resolution = gearbox_engine::resolve::resolve(&catalogue, &intent, &prod);
+    let profile = ProfileId::new(profile).unwrap();
+    let resolution = gearbox_engine::resolve::resolve(&catalogue, &intent, &profile);
     if resolution.has_errors() {
         return Err(format!("{:?}", resolution.diagnostics));
     }
@@ -252,6 +267,157 @@ fn a_frontx_frontend_mounts_its_micro_frontends_in_the_shell() {
 }
 
 #[test]
+fn frontx_prunes_private_files_and_replaces_the_entire_mount() {
+    let tmp = Tmp::new("pruned");
+    let shell = tmp.0.join("product/template-shell");
+    let package = tmp.0.join("product/screens/people-mfe");
+    write(&shell.join(".npmrc"), "private registry configuration");
+    write(&shell.join(".env.local"), "private shell environment");
+    write(&shell.join("package-lock.json"), "shell package lock");
+    write(&shell.join("npm-shrinkwrap.json"), "shell shrinkwrap");
+    write(&shell.join("src-app/.private/cache.js"), "private cache");
+    write(&shell.join("dist/output.js"), "generated shell artifact");
+    write(&shell.join("src-app/charts/dist/chart.ts"), "nested source");
+    write(&package.join(".env"), "private MFE environment");
+    write(
+        &shell.join("src-app/mfe_packages/people-mfe/package.json"),
+        r#"{"name":"@demo/old-shell-library","version":"1.0.0"}"#,
+    );
+    write(
+        &shell.join("src-app/mfe_packages/people-mfe/obsolete.ts"),
+        "unrelated shell library",
+    );
+    let files = generated(&tmp, &["api-gateway"], &[]).unwrap();
+    for omitted in [
+        "frontend/.npmrc",
+        "frontend/.env.local",
+        "frontend/package-lock.json",
+        "frontend/npm-shrinkwrap.json",
+        "frontend/src-app/.private/cache.js",
+        "frontend/dist/output.js",
+        "frontend/src-app/mfe_packages/people-mfe/.env",
+        "frontend/src-app/mfe_packages/people-mfe/obsolete.ts",
+    ] {
+        assert!(!has(&files, omitted), "{omitted} must not be copied");
+    }
+    assert_eq!(
+        text(&files, "frontend/src-app/charts/dist/chart.ts"),
+        "nested source"
+    );
+    assert!(has(
+        &files,
+        "frontend/src-app/mfe_packages/people-mfe/src/lifecycle.tsx"
+    ));
+}
+
+#[test]
+fn frontx_requires_npm_workspace_declarations() {
+    let tmp = Tmp::new("workspace-format");
+    let shell = tmp.0.join("product/template-shell");
+    write(
+        &shell.join("pnpm-workspace.yaml"),
+        "packages:\n  - 'src-app/mfe_packages/*'\n",
+    );
+    let mut manifest = json!({
+        "name": "@demo/shell",
+        "version": "1.0.0",
+        "scripts": {"build": "vite build"}
+    });
+    let manifest_path = shell.join("package.json");
+    json_file(&manifest_path, &manifest);
+    let err = generated(&tmp, &[], &[]).unwrap_err();
+    assert!(err.contains("in its npm workspaces"), "{err}");
+
+    manifest["workspaces"] = json!({"packages": ["src-app/mfe_packages/*"]});
+    json_file(&manifest_path, &manifest);
+    let err = generated(&tmp, &[], &[]).unwrap_err();
+    assert!(err.contains("in its npm workspaces"), "{err}");
+
+    manifest["workspaces"] = json!(["src-app/mfe_packages/*"]);
+    manifest["packageManager"] = json!("yarn@4.0.0");
+    json_file(&manifest_path, &manifest);
+    let err = generated(&tmp, &[], &[]).unwrap_err();
+    assert!(err.contains("FrontX supports npm workspaces"), "{err}");
+}
+
+#[test]
+fn a_frontx_container_for_an_embedded_profile_has_its_nginx_config() {
+    let tmp = Tmp::new("embedded");
+    let files = generated_for(&tmp, &[], &[], "dev", None).unwrap();
+    let dockerfile = text(&files, "frontend/Dockerfile");
+    assert!(dockerfile.contains("COPY nginx.conf"), "{dockerfile}");
+    assert!(
+        dockerfile.contains("Set npm_lock in frontx_product"),
+        "{dockerfile}"
+    );
+    assert!(dockerfile.contains("RUN npm ci"), "{dockerfile}");
+    let nginx = text(&files, "frontend/nginx.conf");
+    assert!(nginx.contains("location = /env.js"), "{nginx}");
+    assert!(!nginx.contains("proxy_pass"), "{nginx}");
+    assert!(!has(
+        &files,
+        "helm/fixture/templates/frontend-deployment.yaml"
+    ));
+}
+
+#[test]
+fn frontx_emits_only_the_product_npm_lock_and_checks_its_root() {
+    let tmp = Tmp::new("npm-lock");
+    let product = tmp.0.join("product");
+    let lock_path = "locks/frontx.json";
+    let manifest = json!({
+        "name": "@gears-frontx/frontx-template-shell", "version": "0.1.0-alpha.6",
+        "workspaces": ["packages/*", "src-app/mfe_packages/*"],
+        "dependencies": {"@gears-frontx/mfes": "0.4.0", "@gears-frontx/api": ">=0.2.0-0"},
+        "devDependencies": {}
+    });
+    let mut npm = json!({"lockfileVersion": 3, "packages": {"": manifest}});
+    let bytes = serde_json::to_string(&npm).unwrap();
+    write(&product.join(lock_path), &bytes);
+    write(
+        &product.join("template-shell/package-lock.json"),
+        "shell lock",
+    );
+    write(
+        &product.join("template-shell/npm-shrinkwrap.json"),
+        "shell shrinkwrap",
+    );
+    let files = generated_for(&tmp, &[], &[], "prod", Some(lock_path)).unwrap();
+    assert_eq!(text(&files, "frontend/package-lock.json"), bytes);
+    assert!(!has(&files, "frontend/npm-shrinkwrap.json"));
+    let lock: Value = serde_json::from_str(text(&files, "frontend/frontx.lock.json")).unwrap();
+    assert_eq!(lock["npmLock"]["path"], lock_path);
+    assert_eq!(
+        lock["npmLock"]["blake3"],
+        blake3::hash(bytes.as_bytes()).to_hex().as_str()
+    );
+
+    npm["packages"][""]["workspaces"] = json!(["packages/*"]);
+    json_file(&product.join(lock_path), &npm);
+    let err = generated_for(&tmp, &[], &[], "prod", Some(lock_path)).unwrap_err();
+    assert!(
+        err.contains("must be a v2 or v3 lock for the assembled FrontX workspace"),
+        "{err}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn frontx_npm_lock_stays_under_the_product_path() {
+    let tmp = Tmp::new("external-npm-lock");
+    let outside = tmp.0.join("outside.json");
+    write(&outside, "{}");
+    let product = tmp.0.join("product");
+    std::fs::create_dir_all(&product).unwrap();
+    std::os::unix::fs::symlink(outside, product.join("linked.json")).unwrap();
+    let err = generated_for(&tmp, &[], &[], "prod", Some("linked.json")).unwrap_err();
+    assert!(
+        err.contains("npm lock escapes the product directory"),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_micro_frontend_that_requires_an_absent_gear_is_refused_at_resolve() {
     let tmp = Tmp::new("absent");
     let err = generated(&tmp, &["studio-user"], &[]).unwrap_err();
@@ -297,4 +463,29 @@ fn a_micro_frontend_is_not_a_library() {
     };
     let err = generated(&tmp, &["api-gateway"], &[people]).unwrap_err();
     assert!(err.contains("list it under `mfes`"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn skipped_frontx_symlinks_are_ignored_and_copied_ones_are_rejected() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = Tmp::new("symlinks");
+    let package = tmp.0.join("product/screens/people-mfe");
+    let external = tmp.0.join("outside");
+    write(&external.join("private.js"), "private file");
+    std::fs::create_dir_all(&package).unwrap();
+    symlink(&external, package.join("dist")).unwrap();
+    symlink(&external, package.join("node_modules")).unwrap();
+    symlink(external.join("private.js"), package.join(".env")).unwrap();
+
+    let files = generated(&tmp, &["api-gateway"], &[]).unwrap();
+    assert!(!has(
+        &files,
+        "frontend/src-app/mfe_packages/people-mfe/dist/private.js"
+    ));
+
+    symlink(external.join("private.js"), package.join("external.js")).unwrap();
+    let error = generated(&tmp, &["api-gateway"], &[]).unwrap_err();
+    assert!(error.contains("symlinks are not copied"), "{error}");
 }

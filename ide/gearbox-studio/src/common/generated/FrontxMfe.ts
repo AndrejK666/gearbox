@@ -5,12 +5,12 @@ import type { SourceId } from "./SourceId";
 /**
  * One micro-frontend a product mounts in its shell.
  */
-export type FrontxMfe = { 
+export type FrontxMfe = {
 /**
  * The package directory, relative to `source`'s root, or to the product
  * description without one.
  */
-package: string, source?: SourceId | null, 
+package: string, source?: SourceId | null,
 /**
  * Backend gears its screens call. They must be in the product; naming
  * them neither adds them nor links anything.

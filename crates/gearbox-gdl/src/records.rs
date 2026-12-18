@@ -127,6 +127,7 @@ gdl_record! {
         pub source: Option<gearbox_ir::SourceId>,
         pub mfes: Vec<FrontxMfeRecord>,
         pub libraries: Vec<FrontxLibraryRecord>,
+        pub npm_lock: Option<String>,
         pub entry_points: Vec<(String, String)>,
     }
 }

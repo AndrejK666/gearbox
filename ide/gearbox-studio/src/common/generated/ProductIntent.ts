@@ -15,11 +15,11 @@ import type { SourceId } from "./SourceId";
 /**
  * What someone wants.
  */
-export type ProductIntent = { id: string, display_name: string, version: string, 
+export type ProductIntent = { id: string, display_name: string, version: string,
 /**
  * Where the product description was read from.
  */
-gdl_path: RelPath, sources: { [key in SourceId]: SourceDecl }, 
+gdl_path: RelPath, sources: { [key in SourceId]: SourceDecl },
 /**
  * The product's template overlay directory, relative to the description.
  *
@@ -37,7 +37,7 @@ gdl_path: RelPath, sources: { [key in SourceId]: SourceDecl },
  * Only `path(...)` is expressible. `git(...)` would make generation fetch,
  * and `generate` is a pure function of the lock.
  */
-templates?: string | null, 
+templates?: string | null,
 /**
  * Which directory the generated application crates go under.
  *
@@ -46,15 +46,15 @@ templates?: string | null,
  * profile it resolves for. Absent means
  * [`DEFAULT_LAYOUT`](crate::resolved::DEFAULT_LAYOUT).
  */
-layout?: string | null, profiles: { [key in ProfileId]: DeploymentProfileDecl }, default_profile: ProfileId, 
+layout?: string | null, profiles: { [key in ProfileId]: DeploymentProfileDecl }, default_profile: ProfileId,
 /**
  * The gears asked for directly. Their co-location closures bring in more.
  */
-selected_gears: Array<GearSelection>, bindings?: Array<BindingIntent>, cluster_scopes?: Array<ClusterScopeIntent>, application_pins?: Array<ApplicationPin>, preferences?: Array<Preference>, ui?: ProductUi | null, 
+selected_gears: Array<GearSelection>, bindings?: Array<BindingIntent>, cluster_scopes?: Array<ClusterScopeIntent>, application_pins?: Array<ApplicationPin>, preferences?: Array<Preference>, ui?: ProductUi | null,
 /**
- * A `FrontX` frontend (GDL 1.5), the alternative to `ui`.
+ * A `FrontX` frontend, the alternative to `ui`.
  */
-frontend?: ProductFrontx | null, 
+frontend?: ProductFrontx | null,
 /**
  * Permission -> the token scopes that grant it, any of them
  * (`product(permissions = {...})`, gears-rust

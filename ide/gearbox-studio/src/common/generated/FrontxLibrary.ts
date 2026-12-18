@@ -5,7 +5,7 @@ import type { SourceId } from "./SourceId";
  * A package the micro-frontends share that is not one itself (no `mfe.json`),
  * such as a library of common components. It is mounted beside them.
  */
-export type FrontxLibrary = { 
+export type FrontxLibrary = {
 /**
  * The package directory, relative to `source`'s root, or to the product
  * description without one.

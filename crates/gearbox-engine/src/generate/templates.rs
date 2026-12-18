@@ -42,7 +42,7 @@
 //! | `helm/ui/service.yaml` | `helm/<product>/templates/ui-service.yaml` (`name`, `port`) |
 //! | `frontx/Dockerfile` | `frontend/Dockerfile` |
 //! | `frontx/dockerignore` | `frontend/.dockerignore` |
-//! | `frontx/nginx.conf` | `frontend/nginx.conf` (`gateway`, `gateway_port`) |
+//! | `frontx/nginx.conf` | `frontend/nginx.conf` (optional `gateway`, `gateway_port`) |
 //! | `terraform/helm/main.tf` | `terraform/main.tf` (`product`) |
 //! | `terraform/helm/variables.tf` | `terraform/variables.tf` (`product_json`, `namespace_json`) |
 //! | `terraform/helm/outputs.tf` | `terraform/outputs.tf` |

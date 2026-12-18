@@ -679,11 +679,11 @@ fn gdl_product_vocabulary(builder: &mut GlobalsBuilder) {
         })
     }
 
-    /// One `FrontX` micro-frontend a product mounts in its shell (GDL 1.5).
+    /// One `FrontX` micro-frontend a product mounts in its shell.
     ///
     /// # Arguments
     /// * `package`: The package directory, as path(...): it holds `package.json` and `mfe.json`.
-    /// * `source`: Optional source id; `package` is relative to its root, else to product.gdl.
+    /// * `source`: Optional source id that overrides the frontend's source for this package.
     /// * `requires`: Backend gears its screens call; each must be in the product.
     fn frontx_mfe<'v>(
         #[starlark(require = named)] package: &'v SourceAtRecord,
@@ -702,12 +702,12 @@ fn gdl_product_vocabulary(builder: &mut GlobalsBuilder) {
         })
     }
 
-    /// A package `FrontX` micro-frontends share that is not one itself (GDL 1.5):
+    /// A package `FrontX` micro-frontends share that is not one itself:
     /// a library of common components, mounted beside them.
     ///
     /// # Arguments
     /// * `package`: The package directory, as path(...): it holds `package.json`.
-    /// * `source`: Optional source id; `package` is relative to its root, else to product.gdl.
+    /// * `source`: Optional source id that overrides the frontend's source for this package.
     fn frontx_library<'v>(
         #[starlark(require = named)] package: &'v SourceAtRecord,
         #[starlark(require = named)] source: Option<String>,
@@ -724,15 +724,17 @@ fn gdl_product_vocabulary(builder: &mut GlobalsBuilder) {
     }
 
     /// A `FrontX` frontend: a shell from a `FrontX` template with micro-frontends
-    /// mounted in it (GDL 1.5). The alternative to `ui_product(...)`.
+    /// mounted in it. The alternative to `ui_product(...)`.
     ///
     /// # Arguments
     /// * `shell`: The shell's directory, as path(...): a `FrontX` template (`template-shell`)
     ///   or a product's own fork of one.
-    /// * `source`: Optional source id; `shell` is relative to its root, else to product.gdl.
-    /// * `mfes`: The micro-frontends, as `frontx_mfe(...)`, in the order the shell lists them.
+    /// * `source`: Optional source id for the shell and packages without their own source.
+    ///   Their paths are relative to its root, or to product.gdl when no source is set.
+    /// * `mfes`: The micro-frontends, as `frontx_mfe(...)`.
     /// * `libraries`: Packages the micro-frontends share, as `frontx_library(...)`; one the
     ///   shell has under the same directory is replaced.
+    /// * `npm_lock`: Optional path to the assembled workspace's npm lock, relative to product.gdl.
     /// * `entry_points`: Named UI paths shown as links after deployment.
     fn frontx_product<'v>(
         #[starlark(require = named)] shell: &'v SourceAtRecord,
@@ -741,12 +743,16 @@ fn gdl_product_vocabulary(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] libraries: Option<
             UnpackList<&'v crate::records::FrontxLibraryRecord>,
         >,
+        #[starlark(require = named)] npm_lock: Option<&'v SourceAtRecord>,
         #[starlark(require = named)] entry_points: Option<Value<'v>>,
     ) -> anyhow::Result<crate::records::FrontxProductRecord> {
         if shell.kind != "path" {
             return Err(anyhow::anyhow!(
                 "frontx_product(shell = ...) requires path(...)"
             ));
+        }
+        if npm_lock.is_some_and(|lock| lock.kind != "path") {
+            return Err(anyhow::anyhow!("npm_lock requires path(...)"));
         }
         Ok(crate::records::FrontxProductRecord {
             shell: shell.at.clone().unwrap_or_default(),
@@ -755,6 +761,7 @@ fn gdl_product_vocabulary(builder: &mut GlobalsBuilder) {
             libraries: libraries
                 .map(|l| l.items.into_iter().cloned().collect())
                 .unwrap_or_default(),
+            npm_lock: npm_lock.and_then(|lock| lock.at.clone()),
             entry_points: entry_points_of(entry_points)?,
         })
     }
@@ -770,7 +777,7 @@ fn gdl_product_vocabulary(builder: &mut GlobalsBuilder) {
     /// * `templates`: The template overlay, as `path(...)`. The default is `templates/` beside this
     ///   file.
     /// * `ui`: Optional shell and gear UI composition, as `ui_product(...)`.
-    /// * `frontend`: Optional `FrontX` frontend, as `frontx_product(...)`. GDL 1.5. A product
+    /// * `frontend`: Optional `FrontX` frontend, as `frontx_product(...)`. A product
     ///   has `ui` or `frontend`, not both.
     /// * `layout`: The directory generated applications go under. The default is `apps`.
     /// * `profiles`: The deployment profiles: `embedded(...)`, `self_hosted(...)`,
