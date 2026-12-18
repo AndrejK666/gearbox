@@ -272,9 +272,23 @@ pub fn project_consumes(attrs: &[syn::Attribute]) -> syn::Result<Vec<ProjectedCo
     Ok(out)
 }
 
-/// Whether an attribute path is `contract` or `toolkit::contract`.
+/// Whether an attribute path is `contract`, `toolkit::contract` or
+/// `toolkit_contract::contract`.
+///
+/// The third is the macro's own crate, which `toolkit` re-exports: an SDK that
+/// depends on `toolkit-contract` directly spells it that way, as
+/// `types-registry-sdk` does for `PlatformTypesRegistryApi` and
+/// `TypesRegistryApi`. Unmatched, those contracts were absent from the
+/// catalogue, and every description consuming one failed with GBX0102.
 fn is_contract_attribute(attr: &syn::Attribute) -> bool {
-    crate::attribute::is_toolkit_attribute(attr, "contract")
+    if crate::attribute::is_toolkit_attribute(attr, "contract") {
+        return true;
+    }
+    let mut segments = attr.path().segments.iter();
+    matches!(
+        (segments.next(), segments.next(), segments.next()),
+        (Some(krate), Some(name), None) if krate.ident == "toolkit_contract" && name.ident == "contract"
+    )
 }
 
 /// Whether `item_trait` extends `base` -- i.e. names it as a supertrait.

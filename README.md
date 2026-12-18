@@ -23,7 +23,7 @@ of the architecture under one rule: GDL may only express what the Gears runtime 
 today, and anything the vision assumes but the runtime lacks is either refused or downgraded to
 a diagnostic carrying a `file:line` citation, never silently faked. The PRD is still a draft
 written before implementation. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs
-`make check` against gears-rust's main on every pull request, every push to main and nightly.
+`make check` against the `gears-rust` commit pinned by `GEARS_RUST_REF` on every pull request, on pushes to main and nightly.
 
 [docs/conformance.md](docs/conformance.md) checks each documented claim against a running
 Studio: 207 claims, 206 built, 0 not built, 0 broken, 1 not observed.
@@ -257,8 +257,10 @@ Several tests read a real `gears-rust` checkout: the golden outputs of `products
 examples and the error-enum corpus. They find it beside this repository or at
 `GEARBOX_CORPUS_ROOT`, and without one they print "skipping" and pass. Set
 `GEARBOX_CORPUS_REQUIRED=1` to make a missing corpus a failure. CI
-([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` that way, against
-`gears-rust`'s current `main`, on every pull request and nightly.
+([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` that way, on every
+pull request and nightly, against the `gears-rust` commit `GEARS_RUST_REF` pins there; the
+tests assert facts about that commit, so check `gears-rust` out at it to get the same result
+locally. The workflow's header says how to bump it.
 
 Four things in the tree are generated rather than written. For the first three, `make check`
 regenerates them and fails if anything changed, so the editor cannot drift from the engine:

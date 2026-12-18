@@ -127,21 +127,22 @@ fn the_real_tree_has_no_unexpected_diagnostics() {
         // The local corpus may be a fork; the CLI still reports its remote URL.
         .filter(|d| d.code != DiagnosticCode::GdlSourceMismatch)
         .filter(|d| d.severity != Severity::Hint)
-        // Known in gears-rust's main. The storage plugin's description says its
-        // impl lands with the storage primitives and that Gearbox notes the gap
-        // until then; cluster names a chart it does not ship. Drop each line
-        // once gears-rust no longer reports it.
-        .filter(|d| {
-            !(d.code == DiagnosticCode::PluginImplMissing
-                && d.message.contains("`quota-enforcement-storage-plugin`"))
-        })
-        .filter(|d| {
-            !(d.code == DiagnosticCode::GdlUnitChartMissing && d.message.starts_with("`cluster`"))
-        })
+        // Known in gears-rust at the pinned commit, and for it to fix.
+        .filter(|d| !corpus_support::known_in_corpus(d))
         .map(|d| format!("[{}] {}", d.code, d.message))
         .collect();
     assert!(problems.is_empty(), "{problems:#?}");
-    assert!(!report.has_errors());
+}
+
+/// The errors in a report, less those gears-rust reports itself at the pinned
+/// commit ([`corpus_support::known_in_corpus`]).
+fn unexpected_errors(report: &gearbox_engine::validate::ValidateReport) -> Vec<String> {
+    report
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error && !corpus_support::known_in_corpus(d))
+        .map(|d| format!("[{}] {}", d.code, d.message))
+        .collect()
 }
 
 #[test]
@@ -149,7 +150,8 @@ fn the_real_product_selects_only_described_gears() {
     require_tree!(roots);
     let (_dir, intent) = product_with(&[]);
     let report = validate(&roots, Some(&intent));
-    assert_eq!(report.error_count(), 0, "{:#?}", report.diagnostics);
+    let errors = unexpected_errors(&report);
+    assert!(errors.is_empty(), "{errors:#?}");
 }
 
 /// A source root holding one undescribed crate, `widgets/widget`.
@@ -276,7 +278,8 @@ fn a_described_gear_is_never_reported_as_undescribed() {
             .is_none(),
         "api-gateway is described, so the search must not offer it"
     );
-    assert!(!report.has_errors());
+    let errors = unexpected_errors(&report);
+    assert!(errors.is_empty(), "{errors:#?}");
 }
 
 #[test]
