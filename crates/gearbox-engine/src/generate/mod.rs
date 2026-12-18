@@ -54,9 +54,6 @@ mod ui;
 mod unit_chart;
 mod workspace;
 
-/// A `FrontX` package's passport checked against its own manifests.
-pub use frontx::check_package as check_frontx_package;
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -369,7 +366,7 @@ pub fn generate(input: &GenerateInput<'_>) -> Result<Generated, GenerateError> {
     for entry in ui::files(input)? {
         insert(&mut files, entry)?;
     }
-    for entry in frontx::files(input, &mut diagnostics)? {
+    for entry in frontx::files(input)? {
         insert(&mut files, entry)?;
     }
     for entry in docker::files(input)? {
