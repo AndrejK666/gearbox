@@ -22,7 +22,8 @@ Prototype. [docs/plans/prototype.md](docs/plans/prototype.md) builds a working v
 of the architecture under one rule: GDL may only express what the Gears runtime implements
 today, and anything the vision assumes but the runtime lacks is either refused or downgraded to
 a diagnostic carrying a `file:line` citation, never silently faked. The PRD is still a draft
-written before implementation. There is no CI in this repository.
+written before implementation. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs
+`make check` against the `gears-rust` commit pinned by `GEARS_RUST_REF` on every pull request, on pushes to main and nightly.
 
 [docs/conformance.md](docs/conformance.md) checks each documented claim against a running
 Studio: 207 claims, 206 built, 0 not built, 0 broken, 1 not observed.
@@ -117,6 +118,43 @@ in it at all. Engine tests that need the corpus skip themselves when it is missi
 make setup
 make build
 ```
+
+## Install
+
+Each GitHub release carries the `gearbox` executable for Linux (x86_64), macOS (arm64) and
+Windows (x86_64), with a `SHA256SUMS` to pin it by. Once the crates are on crates.io,
+
+```sh
+cargo install gearbox-cli
+```
+
+installs the same executable, `gearbox`, from source.
+
+The engine is a library too. A tool that discovers, resolves or generates products itself
+depends on it rather than spawning `gearbox`:
+
+```toml
+[dependencies]
+gearbox-engine = "0.1"
+```
+
+All seven crates are released together under one version, so `gearbox-engine` and the
+`gearbox-ir` types it returns always match.
+
+### First crates.io publication
+
+Maintainers bootstrap the seven crates from a clean checkout of the exact
+`origin/main` commit that passed CI. Run `cargo publish --workspace --locked`.
+Cargo records that commit in the published package. The release workflow uses it
+to create the version tag and build the matching binaries.
+
+After the first publication, register the Trusted Publisher for each crate
+with the repository `constructorfabric/gearbox` and workflow `release-plz.yml`.
+Then set `CRATES_IO_RELEASE=true` and dispatch the release workflow on `main`.
+
+For subsequent releases, wait for CI on the generated release PR before merging.
+If GitHub asks for approval, select **Approve workflows to run**. The publication
+workflow separately waits for CI on the resulting push to `main`.
 
 ## The CLI
 

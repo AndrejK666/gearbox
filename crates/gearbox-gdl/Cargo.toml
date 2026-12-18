@@ -4,8 +4,13 @@ description = "Gears Description Language: a constrained Starlark-hosted domain 
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["gears", "gearbox", "starlark", "dsl"]
+categories = ["development-tools", "parser-implementations"]
 
 [lints]
 workspace = true
