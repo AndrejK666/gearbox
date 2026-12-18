@@ -14,10 +14,10 @@ name: CI
 # resolve here too.
 #
 # gears-rust is pinned. Its main moves every day, and the corpus tests assert
-# facts about it -- gear counts, which gear declares what, the product goldens
-# -- as well as reporting, by design, every description that drifts from its
-# code. Checked against main, every Gearbox pull request went red for weeks
-# for changes it did not make. Against the pin, a red run is this change's.
+# facts about it -- which gear declares what, the product goldens -- as well
+# as reporting, by design, every description that drifts from its code.
+# Checked against main, every Gearbox pull request went red for weeks for
+# changes it did not make. Against the pin, a red run is this change's.
 #
 # To check against another commit -- main, say -- run this workflow by hand
 # with `gears_rust_ref` (`gh workflow run CI -f gears_rust_ref=main`).

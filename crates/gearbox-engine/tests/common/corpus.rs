@@ -30,6 +30,47 @@ pub fn root() -> Option<PathBuf> {
     found
 }
 
+/// How many descriptions -- `gear.gdl` files -- the corpus at `root` holds.
+///
+/// Counted here, apart from the engine, so a test can hold the catalogue to the
+/// files on disk without pinning a number gears-rust changes whenever it adds a
+/// gear: a description that fails to project, or a gear lost between discovery
+/// and the catalogue, makes the two disagree, and a new gear moves both.
+///
+/// The walk mirrors `discover` in `src/catalogue.rs`, whose rules are private to
+/// the engine: links are not followed, and below the root every directory named
+/// `.*`, `target` or `node_modules` is pruned (`is_pruned` and `SKIP_DIRS`
+/// there). Change the two together. A directory the walk cannot read panics:
+/// discovery reports one as an error, and a count that skipped it would agree
+/// with a catalogue missing the gears inside.
+#[allow(
+    dead_code,
+    reason = "only the tests that check the catalogue against the files use it"
+)]
+#[must_use]
+pub fn descriptions(root: &Path) -> usize {
+    const SKIP_DIRS: &[&str] = &["target", "node_modules"];
+
+    walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|entry| {
+            !(entry.depth() > 0
+                && entry.file_type().is_dir()
+                && entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| name.starts_with('.') || SKIP_DIRS.contains(&name)))
+        })
+        .map(|entry| {
+            entry.unwrap_or_else(|error| panic!("walking the corpus for descriptions: {error}"))
+        })
+        .filter(|entry| {
+            entry.file_type().is_file() && entry.file_name() == gearbox_engine::catalogue::GEAR_FILE
+        })
+        .count()
+}
+
 /// Whether a diagnostic is one gears-rust itself reports at the pinned commit
 /// (`GEARS_RUST_REF` in `.github/workflows/ci.yml`), and is for it to fix.
 ///

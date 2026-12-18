@@ -71,14 +71,25 @@ fn the_slice_loads_without_unexpected_diagnostics() {
         "unexpected diagnostics:\n{}",
         problems.join("\n")
     );
-    // Every gear with code in gears-rust at the pinned commit: fifty-six,
-    // plugins included.
+    // Every description in gears-rust is a gear with code, plugins included,
+    // or a design.
     //
     // The assertion above is the one that matters -- every description and
-    // not one diagnostic between them. The count is here so that a corpus
-    // moving underneath the suite is found in one place rather than inferred
-    // from a stranger failure elsewhere.
-    assert_eq!(catalogue.gears.len(), 56, "the slice gears");
+    // not one diagnostic between them. This one makes "every description"
+    // hold: the total is counted from the files rather than read from the
+    // catalogue, so a description that fails to project, or a gear lost on
+    // the way, is found here rather than inferred from a stranger failure
+    // elsewhere, and a gear added to gears-rust moves both sides.
+    let descriptions = corpus_support::descriptions(&gears_rust().expect("require_tree! found it"));
+    assert!(
+        !catalogue.gears.is_empty(),
+        "the corpus has gears with code"
+    );
+    assert_eq!(
+        catalogue.gears.len() + catalogue.designs.len(),
+        descriptions,
+        "every description in the corpus is projected as a gear or kept as a design"
+    );
 }
 
 #[test]

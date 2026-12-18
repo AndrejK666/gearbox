@@ -171,16 +171,25 @@ fn deployment_semantics_are_declared_because_rust_does_not_state_them() {
 #[test]
 fn the_slice_projects_cleanly() {
     let catalogue = require_tree!();
-    // gears-rust at the pinned commit (ci.yml's GEARS_RUST_REF): fifty-six
-    // gears with code, plugins included, and nine descriptions without code,
-    // which are designs and kept apart.
+    // Every description in gears-rust is a gear with code, plugins included,
+    // or a description without code, which is a design and kept apart.
     //
-    // The count is pinned on purpose. It is not what this test is about -- the
-    // error list below is -- but a corpus that grows or shrinks under the suite
-    // changes what every other corpus test means, and finding that out here is
-    // cheaper than reading it as a failure somewhere else.
-    assert_eq!(catalogue.gears.len(), 56);
-    assert_eq!(catalogue.designs.len(), 9);
+    // The total is counted from the files, not read from the catalogue, and
+    // no number is pinned: a gear added to gears-rust moves both sides, while
+    // a description that fails to project, or a gear lost on the way to the
+    // catalogue, moves only one. That is not what this test is about -- the
+    // error list below is -- but finding it here is cheaper than reading it
+    // as a failure somewhere else.
+    let descriptions = corpus_support::descriptions(&gears_rust().expect("require_tree! found it"));
+    assert!(
+        !catalogue.gears.is_empty(),
+        "the corpus has gears with code"
+    );
+    assert_eq!(
+        catalogue.gears.len() + catalogue.designs.len(),
+        descriptions,
+        "every description in the corpus is projected as a gear or kept as a design"
+    );
     let errors: Vec<String> = catalogue
         .diagnostics
         .iter()
