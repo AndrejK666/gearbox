@@ -2,3 +2,6 @@
 # the first.
 [profile.ci]
 fail-fast = false
+
+[profile.ci.junit]
+path = "junit.xml"

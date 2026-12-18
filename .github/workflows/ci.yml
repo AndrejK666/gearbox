@@ -103,7 +103,45 @@ jobs:
           key: check-${{ hashFiles('gearbox/rust-toolchain.toml', 'gearbox/Cargo.lock') }}
           restore-keys: check-
       - name: make check
-        run: make check
+        id: check
+        run: |
+          rm -f target/nextest/ci/junit.xml
+          make check
+      - name: Summarize nextest results
+        if: ${{ !cancelled() }}
+        working-directory: ${{ github.workspace }}
+        env:
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          from html import escape
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          print("## Gearbox tests")
+          outcome = escape(os.environ["CHECK_OUTCOME"] or "not run")
+          print(f"`make check` outcome: **{outcome}**.")
+          report = Path("gearbox/target/nextest/ci/junit.xml")
+          try:
+              cases = list(ET.parse(report).iter("testcase"))
+          except FileNotFoundError:
+              print("Nextest did not produce a JUnit report. See the job log for more details.")
+              raise SystemExit
+          except (OSError, ET.ParseError) as error:
+              print(f"Could not read the JUnit report: {escape(str(error))}. See the job log.")
+              raise SystemExit
+
+          failures = [
+              case for case in cases
+              if case.find("failure") is not None or case.find("error") is not None
+          ]
+          print(f"\n**{len(failures)} failed / {len(cases)} reported tests.**\n")
+          for case in failures:
+              suite = case.get("classname", "nextest")
+              name = case.get("name", "(unnamed)")
+              print(f"- <code>{escape(suite)}::{escape(name)}</code>")
+          PY
 
   msrv:
     name: MSRV
