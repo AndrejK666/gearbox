@@ -1,0 +1,42 @@
+name: Smoke published Gearbox CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact gearbox-cli version already published on crates.io
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install and run the published CLI
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Provide an exact crate version such as 0.1.0"
+            exit 1
+          fi
+          rustup show active-toolchain >/dev/null || rustup toolchain install
+          toolchain=$(rustup show active-toolchain)
+          toolchain=${toolchain%% *}
+          install_root=$(mktemp -d "$RUNNER_TEMP/gearbox-cli.XXXXXX")
+          cd "$install_root"
+          cargo "+$toolchain" install gearbox-cli --registry crates-io --version "=$VERSION" --locked --root "$install_root"
+          actual=$("$install_root/bin/gearbox" --version)
+          printf '%s\n' "$actual"
+          if [[ "$actual" != "gearbox $VERSION" ]]; then
+            echo "::error::The installed CLI did not report the requested version"
+            exit 1
+          fi

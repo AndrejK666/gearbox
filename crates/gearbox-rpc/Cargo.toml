@@ -4,8 +4,13 @@ description = "JSON-RPC over stdio with LSP framing: the engine's wire surface."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["gears", "gearbox", "json-rpc", "lsp"]
+categories = ["development-tools"]
 
 [lints]
 workspace = true
@@ -30,6 +35,3 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 ts-rs.workspace = true
-
-[dev-dependencies]
-gearbox-rpc.workspace = true

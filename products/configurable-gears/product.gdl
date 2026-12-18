@@ -59,9 +59,9 @@ product(
 
     gears = [
         # Exposes `mode` -- a `DeploymentMode`, so a closed set a value can be
-        # refused against -- and `default_storage_backend`, with no default for
-        # either. The gear that makes both "refused at the field" and "a required
-        # field nothing supplies" observable without inventing a gear.
+        # refused against -- with no default. The gear that makes both "refused
+        # at the field" and "a required field nothing supplies" observable
+        # without inventing a gear.
         use_gear("event-broker", source = "gears-rust"),
 
         # Declares `TenantResolverPluginClient` and exposes `vendor`, whose

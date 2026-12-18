@@ -1,0 +1,119 @@
+[workspace]
+# Modelled on cargo-gears' release-plz.toml. The Cargo manifests decide which
+# crates are publishable (all seven) and their version: every crate inherits
+# `[workspace.package] version`, so the workspace is released as one version
+# (`version_group` below makes that explicit).
+#
+# NOTE: release-plz may temporarily checkout commits while computing diffs.
+# Some repos can end up "dirty" due to generated/normalized files, so we allow it.
+allow_dirty = true
+
+# Label the release PR so it is easy to spot in the PR list.
+pr_labels = ["release-plz"]
+
+# Off by default; only the user-facing package turns them on (below).
+changelog_update = false
+git_release_enable = false
+git_tag_enable = false
+
+# We keep a single changelog for this project. release-plz will update it in the
+# release PR.
+changelog_path = "CHANGELOG.md"
+
+# Enable semver checks by default (can be overridden per package if needed later).
+# A crate's first release has no previous version to check against.
+semver_check = true
+
+# To prevent crates.io throttling
+publish_timeout = "10m"
+
+[changelog]
+body = """
+
+## [{{ version }}]\
+    {%- if release_link -%}\
+        ({{ release_link }})\
+    {% endif %} \
+    - {{ timestamp | date(format="%Y-%m-%d") }}
+{% for group, commits in commits
+    | filter(attribute="merge_commit", value=false)
+    | group_by(attribute="group")
+%}
+### {{ group | upper_first }}
+
+    {% for commit in commits %}
+        {%- if commit.scope -%}
+            - *({{commit.scope}})* {% if commit.breaking %}[**breaking**] {% endif %}\
+                {{ commit.message }}{{ self::username(commit=commit) }}\
+                {%- if commit.links %} \
+                    ({% for link in commit.links %}[{{link.text}}]({{link.href}}) {% endfor -%})\
+                {% endif %}
+        {% else -%}
+            - {% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message }}{{ self::username(commit=commit) }}{{ self::pr(commit=commit) }}
+        {% endif -%}
+    {% endfor -%}
+{% endfor %}
+{%- if remote.contributors %}
+### Contributors
+{% for contributor in remote.contributors %}
+    * @{{ contributor.username }}
+{%- endfor %}
+{% endif -%}
+{%- macro username(commit) -%}
+    {% if commit.remote.username %} (by @{{ commit.remote.username }}){% endif -%}
+{% endmacro -%}
+{%- macro pr(commit) -%}
+    {% if commit.remote.pr_number %} - #{{ commit.remote.pr_number }}{% endif -%}
+{% endmacro -%}
+"""
+
+# gearbox-cli - the `gearbox` executable, the only user-facing package here. Its
+# changelog section lists the commits of every crate, and its tag is the plain
+# `v<version>` that release.yml builds the binary archives from.
+#
+# No GitHub release from release-plz: release.yml creates it, with the archives
+# and SHA256SUMS attached, when release-plz.yml starts it on the new tag. A
+# release created first by release-plz would leave release.yml only adding
+# assets to it, without a SHA256SUMS that lists them.
+[[package]]
+name = "gearbox-cli"
+version_group = "gearbox"
+changelog_update = true
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+git_release_enable = false
+changelog_include = [
+  "gearbox-ir",
+  "gearbox-lock",
+  "gearbox-gdl",
+  "gearbox-project",
+  "gearbox-engine",
+  "gearbox-rpc",
+]
+
+# Library crates - published to crates.io (gearbox-engine is what other tools,
+# cargo-gears among them, depend on; the rest are its and the CLI's
+# dependencies) but without separate changelog, tag or release noise.
+[[package]]
+name = "gearbox-ir"
+version_group = "gearbox"
+
+[[package]]
+name = "gearbox-lock"
+version_group = "gearbox"
+
+[[package]]
+name = "gearbox-gdl"
+version_group = "gearbox"
+
+[[package]]
+name = "gearbox-project"
+version_group = "gearbox"
+
+[[package]]
+name = "gearbox-engine"
+version_group = "gearbox"
+
+[[package]]
+name = "gearbox-rpc"
+version_group = "gearbox"

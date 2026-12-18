@@ -102,6 +102,39 @@ fn a_gear_that_reads_no_config_has_no_root() {
     assert_eq!(project_config_root(&files), Ok(None));
 }
 
+/// `firebase-authn-plugin`'s shape: the GTS publication reads a probe of the
+/// configuration -- vendor and priority -- and `init` reads the whole of it.
+/// The probe is the publication's view, so the gear's configuration is the
+/// one type `init` reads, not an ambiguity between two.
+#[test]
+fn a_publication_probe_is_not_the_gears_configuration() {
+    let files = [file(
+        r"
+        pub struct PluginConfig { pub vendor: String, pub project_id: String }
+        pub struct PluginInstanceProbe { pub vendor: String }
+
+        impl Plugin {
+            fn plugin_instance(inputs: &GtsPublicationInputs<'_>) -> Result<Vec<Doc>> {
+                let probe: PluginInstanceProbe = inputs.config_or_default()?;
+                let typed = inputs.config::<PluginInstanceProbe>()?;
+                Ok(Vec::new())
+            }
+        }
+
+        impl Gear for Plugin {
+            async fn init(&self, ctx: &GearCtx) -> Result<()> {
+                let config: PluginConfig = ctx.config_expanded_or_default()?;
+                Ok(())
+            }
+        }
+        ",
+    )];
+    assert_eq!(
+        project_config_root(&files),
+        Ok(Some("PluginConfig".to_owned()))
+    );
+}
+
 #[test]
 fn two_config_types_are_ambiguous_rather_than_guessed() {
     let files = [file(

@@ -881,10 +881,10 @@ pub fn render_product_template(params: &CreateProductParams) -> String {
     )
 }
 
-/// The new-product scaffold. It lives with every other template Gearbox
-/// renders, under the generator's `templates/`.
-const PRODUCT_TEMPLATE: &str =
-    include_str!("../../gearbox-engine/src/generate/templates/scaffold/product.gdl.jinja");
+/// The new-product scaffold. It lives in this crate, which is the only one
+/// that renders it: a published crate can only compile in files it ships, so
+/// an `include_str!` reaching into another crate's tree cannot be packaged.
+const PRODUCT_TEMPLATE: &str = include_str!("templates/product.gdl.jinja");
 
 /// The scaffold entry for a new profile. `id` arrives already quoted.
 ///

@@ -1,24 +1,34 @@
 name: CI
 
 # `make check` on every pull request and every push to main: fmt, clippy,
-# lint, deny, the whole test suite, and the three anti-drift guards.
+# lint, deny, the whole test suite, and the three anti-drift guards. Beside it,
+# the `package` job packages every crate as crates.io would receive it.
 #
 # The suite reads a real gears-rust checkout -- the golden outputs of
 # products/ (crates/gearbox-engine/tests/golden_products.rs), the GDL examples,
 # the error-enum corpus. Without one those tests print "skipping" and pass, so
-# here gears-rust's main is checked out and GEARBOX_CORPUS_REQUIRED turns a
-# missing corpus into a failure.
+# here gears-rust is checked out at GEARS_RUST_REF and GEARBOX_CORPUS_REQUIRED
+# turns a missing corpus into a failure.
 #
 # The checkouts sit side by side, gearbox/ and gears-rust/, as they do on a
 # developer's machine, so the products' `path("../../../gears-rust")` sources
 # resolve here too.
 #
-# gears-rust's main is not pinned: Gearbox is checked against the gears people
-# describe today. When gears-rust changes what a product generates, the golden
-# test fails here; re-record with
+# gears-rust is pinned. Its main moves every day, and the corpus tests assert
+# facts about it -- which gear declares what, the product goldens -- as well
+# as reporting, by design, every description that drifts from its code.
+# Checked against main, every Gearbox pull request went red for weeks for
+# changes it did not make. Against the pin, a red run is this change's.
+#
+# To check against another commit -- main, say -- run this workflow by hand
+# with `gears_rust_ref` (`gh workflow run CI -f gears_rust_ref=main`).
+#
+# To bump the pin: check gears-rust out beside this repository at the new
+# commit, run `make test` with GEARBOX_CORPUS_REQUIRED=1, update what moved --
+# re-record the goldens with
 # `GEARBOX_BLESS=1 cargo test -p gearbox-engine --test golden_products`
-# against the commit the run logs, and review the golden diff like any other.
-# The nightly run notices that drift without waiting for a Gearbox change.
+# and review their diff like any other -- and change GEARS_RUST_REF in the
+# same pull request.
 
 on:
   pull_request:
@@ -27,6 +37,11 @@ on:
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
+    inputs:
+      gears_rust_ref:
+        description: gears-rust commit, branch or tag to check against instead of the pin
+        required: false
+        default: ''
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -38,6 +53,16 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
+  # The gears-rust commit the corpus tests were last checked against: main on
+  # 2026-11-11, #5896. Past it, two descriptions stop matching their code, and
+  # Gearbox reports both, as it should:
+  # - #5780 has authn-resolver and other platform gears consume the types
+  #   registry's contracts, and the registry's description provides neither,
+  #   so a product with authn-resolver in it fails to resolve (GBX0404);
+  # - #5921 gives api-contracts a second gear behind its `grpc-server` feature
+  #   without narrowing the description to `attr = "src/gear.rs"` (GBX0211).
+  # Bump past them once gears-rust fixes those descriptions.
+  GEARS_RUST_REF: cb8493951e5e0e3ae7ed286c23a2e8cfe2e7d40b
 
 jobs:
   check:
@@ -58,6 +83,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: constructorfabric/gears-rust
+          # The pin, unless a run by hand names another ref.
+          ref: ${{ inputs.gears_rust_ref || env.GEARS_RUST_REF }}
           path: gears-rust
       - name: gears-rust commit
         run: git -C ../gears-rust log -1 --format='%H %cd %s' --date=iso
@@ -76,4 +103,83 @@ jobs:
           key: check-${{ hashFiles('gearbox/rust-toolchain.toml', 'gearbox/Cargo.lock') }}
           restore-keys: check-
       - name: make check
-        run: make check
+        id: check
+        run: |
+          rm -f target/nextest/ci/junit.xml
+          make check
+      - name: Summarize nextest results
+        if: ${{ !cancelled() }}
+        working-directory: ${{ github.workspace }}
+        env:
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          from html import escape
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          print("## Gearbox tests")
+          outcome = escape(os.environ["CHECK_OUTCOME"] or "not run")
+          print(f"`make check` outcome: **{outcome}**.")
+          report = Path("gearbox/target/nextest/ci/junit.xml")
+          try:
+              cases = list(ET.parse(report).iter("testcase"))
+          except FileNotFoundError:
+              print("Nextest did not produce a JUnit report. See the job log for more details.")
+              raise SystemExit
+          except (OSError, ET.ParseError) as error:
+              print(f"Could not read the JUnit report: {escape(str(error))}. See the job log.")
+              raise SystemExit
+
+          failures = [
+              case for case in cases
+              if case.find("failure") is not None or case.find("error") is not None
+          ]
+          print(f"\n**{len(failures)} failed / {len(cases)} reported tests.**\n")
+          for case in failures:
+              suite = case.get("classname", "nextest")
+              name = case.get("name", "(unnamed)")
+              print(f"- <code>{escape(suite)}::{escape(name)}</code>")
+          PY
+
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Check the workspace on its minimum supported Rust version
+        shell: bash
+        run: |
+          msrv=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')
+          rustup toolchain install "$msrv" --profile minimal
+          cargo "+$msrv" check --workspace --locked
+
+  # Each crate packaged and built on its own, as crates.io would receive it:
+  # catches a file a crate compiles in but does not ship, or a dependency
+  # without a version. Internal dependencies resolve against the packages made
+  # in this same run, not crates.io, so this works before anything is
+  # published. Nothing is uploaded.
+  #
+  # Its own job, so it reports as its own check whatever the test suite says:
+  # packaging needs no gears-rust checkout.
+  package:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      # rust-toolchain.toml names the toolchain.
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: package-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: package-
+      - name: cargo publish --dry-run
+        run: cargo publish --workspace --dry-run --locked
