@@ -79,6 +79,18 @@ jobs:
       - name: make check
         run: make check
 
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Check the workspace on its minimum supported Rust version
+        shell: bash
+        run: |
+          msrv=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')
+          rustup toolchain install "$msrv" --profile minimal
+          cargo "+$msrv" check --workspace --locked
+
   # Each crate packaged and built on its own, as crates.io would receive it:
   # catches a file a crate compiles in but does not ship, or a dependency
   # without a version. Internal dependencies resolve against the packages made

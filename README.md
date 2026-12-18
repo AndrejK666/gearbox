@@ -141,6 +141,17 @@ gearbox-engine = "0.1"
 All seven crates are released together under one version, so `gearbox-engine` and the
 `gearbox-ir` types it returns always match.
 
+### First crates.io publication
+
+Maintainers bootstrap the seven crates from a clean checkout of the exact
+`origin/main` commit that passed CI. Run `cargo publish --workspace --locked`.
+Cargo records that commit in the published package. The release workflow uses it
+to create the version tag and build the matching binaries.
+
+After the first publication, register the Trusted Publisher for each crate
+with the repository `constructorfabric/gearbox` and workflow `release-plz.yml`.
+Then set `CRATES_IO_RELEASE=true` and dispatch the release workflow on `main`.
+
 ## The CLI
 
 `cargo build -p gearbox-cli` produces `target/debug/gearbox`.
