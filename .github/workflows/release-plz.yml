@@ -11,8 +11,7 @@ name: Release (release-plz)
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
     inputs:
       mode:
@@ -29,22 +28,62 @@ permissions:
   contents: read
 
 jobs:
-  # `release-plz release` publishes only versions present in the manifests and absent
-  # from crates.io, so running it on every push is safe and makes an interrupted release
-  # self-healing: the next push to main finishes it. That is why this needs no
-  # pull_request trigger and no label matching to decide whether a release is happening.
-  release:
-    name: Publish crates
+  verify-ci:
+    name: Verify CI for the release commit
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     if: >-
       ${{
         github.repository == 'constructorfabric/gearbox'
         && vars.CRATES_IO_RELEASE == 'true'
-        && (
-          github.event_name == 'push'
-          || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'release')
-        )
+        && github.ref == 'refs/heads/main'
       }}
+    permissions:
+      actions: read
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+    steps:
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # crates.io blocks Trusted Publishing from workflow_run. CI and this
+          # workflow run independently on push, so wait for CI on the same SHA.
+          for ((attempt = 1; attempt <= 120; attempt++)); do
+            run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f branch=main -f event=push -f head_sha="$RELEASE_SHA" -F per_page=1 \
+              --jq '.workflow_runs[0] // empty')
+            if [ -z "$run" ]; then
+              if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || ((attempt >= 10)); then
+                echo "::error::No CI push run found for $RELEASE_SHA on main"
+                exit 1
+              fi
+            elif jq -e --arg sha "$RELEASE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha == $sha and .head_repository.full_name == $repo
+              and .head_branch == "main" and .event == "push" and .status == "completed"
+            ' <<< "$run" >/dev/null; then
+              if ! jq -e '.conclusion == "success"' <<< "$run" >/dev/null; then
+                run_url=$(jq -r '.html_url' <<< "$run")
+                echo "::error::CI did not pass for $RELEASE_SHA on main: $run_url"
+                exit 1
+              fi
+              echo "sha=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::Timed out waiting for CI on $RELEASE_SHA"
+          exit 1
+
+  # `release-plz release` publishes only versions present in the manifests and absent
+  # from crates.io. A later successful CI run can finish an interrupted publish.
+  release:
+    name: Publish crates
+    runs-on: ubuntu-latest
+    needs: verify-ci
+    if: github.event_name == 'push' || inputs.mode == 'release'
     # No concurrency group, deliberately. Any group can cancel a *pending* run when a
     # newer one joins it, and a skipped publish is silent - no crates, no tags, no
     # failure. release-plz's docs mandate this: "the concurrency block cancels the
@@ -60,11 +99,10 @@ jobs:
       # The last step pushes a missing `v<version>` tag and starts release.yml on it.
       actions: write
     steps:
-      # No `ref:` needed. On push, checkout defaults to github.sha, which is exactly the
-      # commit that was pushed - for a release PR merge, its merge commit.
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: ${{ needs.verify-ci.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -72,11 +110,6 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup show
-
-      # No test run here. ci.yml tests every push to main, and merging a release PR is
-      # the maintainer's release decision - re-testing could only override it, never
-      # inform it. `cargo publish` still compiles every crate, so a crate that does not
-      # build cannot be published.
 
       # Exchanges this job's GitHub OIDC token for a short-lived crates.io token, per
       # the Trusted Publisher entry registered on crates.io for this repo+workflow
@@ -88,13 +121,12 @@ jobs:
         uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
 
       - name: release-plz release
-        uses: release-plz/action@2eb1d8bcb770b4c48ccfaad919734b38b51958c9 # v0.5.131
+        uses: release-plz/action@503fe65046e8810d4844f6b3aa12ab599a3549d7 # v0.5.134
         with:
           command: release
           token: ${{ steps.crates-io-auth.outputs.token }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
 
       # The binary archives, built by release.yml on the tag `v<version>`.
       #
@@ -131,32 +163,55 @@ jobs:
             exit 1
           fi
 
-          # Complete means SHA256SUMS is there: release.yml creates a release with all
-          # archives and SHA256SUMS in one step, after every target has built.
-          assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq '.assets[].name' 2>/dev/null || true)
-          if grep -qx SHA256SUMS <<< "$assets"; then
-            echo "release $tag is complete; nothing to do"
-            exit 0
+          if release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets 2>&1); then
+            if jq -e --arg version "$version" '
+              .isDraft == false
+              and ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] as $uploaded
+                | [
+                    "SHA256SUMS",
+                    "gearbox-\($version)-x86_64-pc-windows-msvc.zip",
+                    "gearbox-\($version)-aarch64-apple-darwin.tar.gz",
+                    "gearbox-\($version)-x86_64-unknown-linux-gnu.tar.gz"
+                  ] - $uploaded | length == 0)
+            ' <<< "$release" >/dev/null; then
+              echo "release $tag is complete"
+              exit 0
+            fi
+          elif [ "$release" != 'release not found' ]; then
+            printf '%s\n' "$release" >&2
+            exit 1
           fi
 
-          pending=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml \
-            --branch "$tag" --json status --jq '[.[] | select(.status != "completed")] | length')
-          if [ "$pending" != 0 ]; then
-            echo "::notice::release.yml is already running for $tag"
-            exit 0
-          fi
+          previous_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml \
+            --branch "$tag" --limit 1 --json status,url --jq '.[0] // empty')
+          case "$(jq -r '.status // empty' <<< "$previous_run")" in
+            completed)
+              run_url=$(jq -r '.url' <<< "$previous_run")
+              echo "::error::Release $tag is incomplete after $run_url. Inspect and rerun the binary release after resolving the cause."
+              exit 1
+              ;;
+            "")
+              ;;
+            *)
+              echo "::notice::release.yml is already running for $tag"
+              exit 0
+              ;;
+          esac
 
           # release-plz pushes the tag after publishing; it is missing if that step
           # failed, or if the version was published by hand. Tag the commit the crate
           # was published from, which cargo records in the package itself, never
           # whatever main happens to be now.
           if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-            sha=$(curl -sSfL -A "$UA" \
+            if ! sha=$(curl -sSfL -A "$UA" \
               "https://static.crates.io/crates/gearbox-cli/gearbox-cli-$version.crate" \
-              | tar -xzO "gearbox-cli-$version/.cargo_vcs_info.json" | jq -r '.git.sha1 // empty') || sha=
-            if [ -z "$sha" ]; then
-              echo "::error::gearbox-cli $version records no commit; push the tag $tag by hand"
+              | tar -xzO "gearbox-cli-$version/.cargo_vcs_info.json" \
+              | jq -er '.git | select(.dirty != true) | .sha1 | select(test("^[0-9a-f]{40}$"))'); then
+              echo "::error::gearbox-cli $version records no clean Git commit. Verify its provenance before creating $tag."
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$sha" HEAD; then
+              echo "::error::gearbox-cli $version was built from $sha, which is outside the checked main history"
               exit 1
             fi
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$sha" >/dev/null
@@ -172,16 +227,12 @@ jobs:
     # Ordered after `release` so release-plz never derives the next versions from
     # crates.io while a publish is mid-flight. `!cancelled()` keeps this running when
     # `release` was skipped (manual release-pr dispatch) or failed.
-    needs: release
+    needs: [verify-ci, release]
     if: >-
       ${{
         !cancelled()
-        && github.repository == 'constructorfabric/gearbox'
-        && vars.CRATES_IO_RELEASE == 'true'
-        && (
-          github.event_name == 'push'
-          || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'release-pr')
-        )
+        && needs.verify-ci.result == 'success'
+        && (github.event_name == 'push' || inputs.mode == 'release-pr')
       }}
     # Let a running instance finish - it is part-way through committing and force-pushing
     # the release branch - and keep only the newest waiting one.
@@ -192,19 +243,38 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - name: Check that the tested commit is still main
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.verify-ci.outputs.sha }}
+        run: |
+          set -euo pipefail
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [ "$main_sha" = "$RELEASE_SHA" ]; then
+            echo "update=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main advanced beyond $RELEASE_SHA; the CI run for the new tip will update the release PR"
+          fi
+
       - name: Checkout
+        if: steps.current.outputs.update == 'true'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: ${{ needs.verify-ci.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Install Rust toolchain from rust-toolchain.toml
+        if: steps.current.outputs.update == 'true'
         run: |
+          git switch -C main
           rustup show active-toolchain || rustup toolchain install
           rustup show
 
       - name: release-plz release-pr
-        uses: release-plz/action@2eb1d8bcb770b4c48ccfaad919734b38b51958c9 # v0.5.131
+        if: steps.current.outputs.update == 'true'
+        uses: release-plz/action@503fe65046e8810d4844f6b3aa12ab599a3549d7 # v0.5.134
         with:
           command: release-pr
         env:

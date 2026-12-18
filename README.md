@@ -152,6 +152,10 @@ After the first publication, register the Trusted Publisher for each crate
 with the repository `constructorfabric/gearbox` and workflow `release-plz.yml`.
 Then set `CRATES_IO_RELEASE=true` and dispatch the release workflow on `main`.
 
+For subsequent releases, wait for CI on the generated release PR before merging.
+If GitHub asks for approval, select **Approve workflows to run**. The publication
+workflow separately waits for CI on the resulting push to `main`.
+
 ## The CLI
 
 `cargo build -p gearbox-cli` produces `target/debug/gearbox`.
